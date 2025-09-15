@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="CourseNumber">
+        <item>Курс 1</item>
+        <item>Курс 2</item>
+        <item>Курс 3</item>
+        <item>Курс 4</item>
+        <item>Курс 5</item>
+        <item>Курс 6</item>
+    </string-array>
+
+</resources>
