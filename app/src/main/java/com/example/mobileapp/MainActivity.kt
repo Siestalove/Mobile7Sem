@@ -1,40 +1,32 @@
 package com.example.mobileapp
 
-import android.content.Intent
 import android.os.Bundle
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
-import com.example.mobileapp.ui.theme.MobileAppTheme
+import androidx.fragment.app.FragmentActivity
+import com.example.mobileapp.R
+import com.example.mobileapp.ui.TabsPagerAdapter
+import com.google.android.material.tabs.TabLayout
+import com.google.android.material.tabs.TabLayoutMediator
+import androidx.viewpager2.widget.ViewPager2
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        val intent = Intent(this, RegistrationActivity::class.java)
-        startActivity(intent)
-    }
-}
+        setContentView(R.layout.activity_main)
 
-@Composable
-fun Greeting(name: String, modifier: Modifier = Modifier) {
-    Text(
-        text = "Hello $name!",
-        modifier = modifier
-    )
-}
+        val viewPager: ViewPager2 = findViewById(R.id.viewPager)
+        val tabLayout: TabLayout = findViewById(R.id.tabLayout)
 
-@Preview(showBackground = true)
-@Composable
-fun GreetingPreview() {
-    MobileAppTheme {
-        Greeting("Android")
+        viewPager.adapter = TabsPagerAdapter(this)
+
+        val tabTitles = listOf(
+            "Регистрация",
+            "Правила",
+            "Авторы",
+            "Настройки"
+        )
+
+        TabLayoutMediator(tabLayout, viewPager) { tab, position ->
+            tab.text = tabTitles[position]
+        }.attach()
     }
 }
