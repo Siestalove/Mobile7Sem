@@ -23,6 +23,38 @@ class RegisteredActivity : ComponentActivity() {
         mainTextView = findViewById(R.id.textView)
         image = findViewById(R.id.imageView)
         val registrationInfo = intent.getSerializableExtra("REGISTRATION_INFO") as RegistrationInfo
+        // Persist simple registration state for game access and leaderboard name
+        val fullName = listOfNotNull(
+            registrationInfo.FirstName.takeIf { it.isNotBlank() },
+            registrationInfo.MiddleName?.takeIf { it.isNotBlank() },
+            registrationInfo.LastName.takeIf { it.isNotBlank() }
+        ).joinToString(" ")
+        getSharedPreferences("game_settings", 0)
+            .edit()
+            .putBoolean("registered", true)
+            .putString("user_name", fullName.ifEmpty { registrationInfo.FirstName })
+            // Apply difficulty presets to settings
+            .putInt("speed", when (registrationInfo.Difficulty) {
+                Difficulty.Easy -> 40
+                Difficulty.Medium -> 65
+                Difficulty.Hard -> 85
+            })
+            .putInt("max_cockroaches", when (registrationInfo.Difficulty) {
+                Difficulty.Easy -> 6
+                Difficulty.Medium -> 10
+                Difficulty.Hard -> 16
+            })
+            .putInt("bonus_interval", when (registrationInfo.Difficulty) {
+                Difficulty.Easy -> 45
+                Difficulty.Medium -> 30
+                Difficulty.Hard -> 20
+            })
+            .putInt("round_duration", when (registrationInfo.Difficulty) {
+                Difficulty.Easy -> 120
+                Difficulty.Medium -> 150
+                Difficulty.Hard -> 180
+            })
+            .apply()
         showMessage(registrationInfo)
     }
 

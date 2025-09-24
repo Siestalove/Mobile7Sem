@@ -6,10 +6,12 @@ import androidx.viewpager2.adapter.FragmentStateAdapter
 
 class TabsPagerAdapter(activity: FragmentActivity) : FragmentStateAdapter(activity) {
     private val fragments: List<Fragment> = listOf(
+        GameFragment(),
         RegistrationFragment(),
         RulesFragment(),
         AuthorsFragment(),
-        SettingsFragment()
+        SettingsFragment(),
+        LeaderboardFragment()
     )
 
     override fun getItemCount(): Int = fragments.size

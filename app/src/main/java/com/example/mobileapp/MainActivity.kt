@@ -19,10 +19,12 @@ class MainActivity : FragmentActivity() {
         viewPager.adapter = TabsPagerAdapter(this)
 
         val tabTitles = listOf(
+            "Игра",
             "Регистрация",
             "Правила",
             "Авторы",
-            "Настройки"
+            "Настройки",
+            "Лидеры"
         )
 
         TabLayoutMediator(tabLayout, viewPager) { tab, position ->
