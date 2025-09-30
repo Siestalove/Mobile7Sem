@@ -37,7 +37,7 @@ class RegistrationActivity : ComponentActivity() {
         difficultySeekBar = findViewById(R.id.difficultySeekBar)
         courseSpinner = findViewById(R.id.courseSpinner)
         birthdayCalendar = findViewById(R.id.calendarView)
-        registerButton = findViewById(R.id.registerButton)
+        registerButton = findViewById(R.id.btnSubmitRegistration)
 
         registerButton.setOnClickListener {
             registerUser()

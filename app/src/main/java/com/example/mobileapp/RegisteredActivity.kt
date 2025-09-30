@@ -4,10 +4,15 @@ import android.os.Bundle
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.lifecycle.lifecycleScope
+import com.example.mobileapp.data.AppDatabase
 import com.example.mobileapp.models.Difficulty
 import com.example.mobileapp.models.Gender
 import com.example.mobileapp.models.RegistrationInfo
 import com.example.mobileapp.models.ZodiacSigns
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -29,6 +34,21 @@ class RegisteredActivity : ComponentActivity() {
             registrationInfo.MiddleName?.takeIf { it.isNotBlank() },
             registrationInfo.LastName.takeIf { it.isNotBlank() }
         ).joinToString(" ")
+        
+        // Save user to database
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                val db = AppDatabase.get(this@RegisteredActivity)
+                val userDao = db.userDao()
+                // Check if user already exists
+                val existingUser = userDao.findByName(fullName.ifEmpty { registrationInfo.FirstName })
+                if (existingUser == null) {
+                    // Insert new user
+                    userDao.insert(com.example.mobileapp.data.UserEntity(name = fullName.ifEmpty { registrationInfo.FirstName }))
+                }
+            }
+        }
+        
         getSharedPreferences("game_settings", 0)
             .edit()
             .putBoolean("registered", true)

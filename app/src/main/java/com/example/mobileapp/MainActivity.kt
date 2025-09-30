@@ -20,7 +20,7 @@ class MainActivity : FragmentActivity() {
 
         val tabTitles = listOf(
             "Игра",
-            "Регистрация",
+            "Авторизация",
             "Правила",
             "Авторы",
             "Настройки",

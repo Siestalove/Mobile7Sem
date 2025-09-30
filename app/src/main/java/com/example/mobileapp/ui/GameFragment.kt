@@ -15,9 +15,13 @@ import androidx.appcompat.app.AlertDialog as AppAlertDialog
 import androidx.appcompat.view.ContextThemeWrapper
 import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
 import com.example.mobileapp.R
 import com.example.mobileapp.data.AppDatabase
 import com.example.mobileapp.data.ScoreEntity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.max
 import kotlin.random.Random
 
@@ -51,7 +55,6 @@ class GameFragment : Fragment() {
         container: ViewGroup?,
         savedInstanceState: Bundle?
     ): View? {
-        setHasOptionsMenu(true)
         return inflater.inflate(R.layout.fragment_game, container, false)
     }
 
@@ -89,61 +92,7 @@ class GameFragment : Fragment() {
         updateUi()
     }
 
-    override fun onCreateOptionsMenu(menu: android.view.Menu, inflater: android.view.MenuInflater) {
-        super.onCreateOptionsMenu(menu, inflater)
-        inflater.inflate(R.menu.game_menu, menu)
-    }
 
-    override fun onOptionsItemSelected(item: android.view.MenuItem): Boolean {
-        return when (item.itemId) {
-            R.id.action_register -> {
-                // Simple hint: switch to Registration tab
-                AppAlertDialog.Builder(requireContext())
-                    .setTitle("Регистрация")
-                    .setMessage("Перейдите на вкладку 'Регистрация' для создания нового пользователя.")
-                    .setPositiveButton("OK", null)
-                    .show()
-                true
-            }
-            R.id.action_choose_user -> {
-                chooseUserDialog()
-                true
-            }
-            else -> super.onOptionsItemSelected(item)
-        }
-    }
-
-    private fun chooseUserDialog() {
-        val ctx = context ?: return
-        Thread {
-            val users = AppDatabase.get(ctx).userDao().getAll()
-            val names = users.map { it.name }
-            view?.post {
-                if (!isAdded) return@post
-                if (names.isEmpty()) {
-                    AppAlertDialog.Builder(requireContext())
-                        .setTitle("Пользователи")
-                        .setMessage("Пока нет сохранённых пользователей. Зарегистрируйтесь сначала.")
-                        .setPositiveButton("OK", null)
-                        .show()
-                } else {
-                    val adapter = ArrayAdapter(requireContext(), android.R.layout.simple_list_item_1, names)
-                    AppAlertDialog.Builder(requireContext())
-                        .setTitle("Выберите пользователя")
-                        .setAdapter(adapter) { dialog, which ->
-                            val name = names[which]
-                            requireContext().getSharedPreferences(PREFS, 0).edit()
-                                .putString("user_name", name)
-                                .putBoolean("registered", true)
-                                .apply()
-                            dialog.dismiss()
-                        }
-                        .setNegativeButton("Отмена", null)
-                        .show()
-                }
-            }
-        }.start()
-    }
 
     private fun loadSettings() {
         val prefs = requireContext().getSharedPreferences(PREFS, 0)
@@ -333,22 +282,24 @@ class GameFragment : Fragment() {
         val ctx = context ?: return
         val prefs = ctx.getSharedPreferences(PREFS, 0)
         val name = prefs.getString("user_name", null) ?: return
-        // Offload to background
-        Thread {
-            val db = AppDatabase.get(ctx)
-            val userDao = db.userDao()
-            val scoreDao = db.scoreDao()
-            val existing = kotlin.runCatching { userDao.findByName(name) }.getOrNull()
-            val userId = existing?.id ?: kotlin.run {
-                val insertedId = kotlin.runCatching { userDao.insert(com.example.mobileapp.data.UserEntity(name = name)) }.getOrNull() ?: 0L
-                if (insertedId == -1L) {
-                    userDao.findByName(name)?.id ?: return@Thread
-                } else insertedId
+        // Offload to background using coroutines
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                val db = AppDatabase.get(ctx)
+                val userDao = db.userDao()
+                val scoreDao = db.scoreDao()
+                val existing = kotlin.runCatching { userDao.findByName(name) }.getOrNull()
+                val userId = existing?.id ?: kotlin.run {
+                    val insertedId = kotlin.runCatching { userDao.insert(com.example.mobileapp.data.UserEntity(name = name)) }.getOrNull() ?: 0L
+                    if (insertedId == -1L) {
+                        userDao.findByName(name)?.id ?: return@withContext
+                    } else insertedId
+                }
+                if (userId != 0L) {
+                    scoreDao.insert(ScoreEntity(userId = userId, score = score, timestamp = System.currentTimeMillis()))
+                }
             }
-            if (userId != 0L) {
-                scoreDao.insert(ScoreEntity(userId = userId, score = score, timestamp = System.currentTimeMillis()))
-            }
-        }.start()
+        }
     }
 
     override fun onDestroyView() {

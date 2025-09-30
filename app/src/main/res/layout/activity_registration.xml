@@ -12,7 +12,35 @@
 
         <Space
             android:layout_width="match_parent"
-            android:layout_height="68dp" />
+            android:layout_height="16dp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center"
+            android:paddingBottom="16dp">
+
+            <Button
+                android:id="@+id/btnLogin"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Войти"
+                android:layout_marginEnd="8dp" />
+
+            <Button
+                android:id="@+id/btnRegister"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Регистрация"
+                android:layout_marginStart="8dp" />
+        </LinearLayout>
+
+        <Space
+            android:layout_width="match_parent"
+            android:layout_height="16dp" />
 
         <EditText
             android:id="@+id/FirstNameEditText"
@@ -99,10 +127,10 @@
             android:layout_height="wrap_content" />
 
         <Button
-            android:id="@+id/registerButton"
+            android:id="@+id/btnSubmitRegistration"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Регистрация" />
+            android:text="Зарегистрироваться" />
 
     </LinearLayout>
 </ScrollView>
