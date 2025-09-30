@@ -7,7 +7,12 @@ import android.view.ViewGroup
 import android.widget.ListView
 import android.widget.SimpleAdapter
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
 import com.example.mobileapp.R
+import com.example.mobileapp.data.AppDatabase
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class LeaderboardFragment : Fragment() {
     override fun onCreateView(
@@ -21,24 +26,22 @@ class LeaderboardFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         val listView: ListView = view.findViewById(R.id.leaderboardList)
-        val prefs = requireContext().getSharedPreferences("game_settings", 0)
-        val all = prefs.all
-        val items = all.entries
-            .filter { it.key.startsWith("best_") && it.value is Int }
-            .map { entry ->
-                val name = entry.key.removePrefix("best_")
-                val score = entry.value as Int
-                mapOf("name" to name, "score" to score.toString())
+        viewLifecycleOwner.lifecycleScope.launch {
+            val items = withContext(Dispatchers.IO) {
+                val db = AppDatabase.get(requireContext())
+                db.scoreDao().getLeaderboard(50).map {
+                    mapOf("name" to it.name, "score" to it.best.toString())
+                }
             }
-            .sortedByDescending { it["score"]?.toIntOrNull() ?: 0 }
-        val adapter = SimpleAdapter(
-            requireContext(),
-            items,
-            android.R.layout.simple_list_item_2,
-            arrayOf("name", "score"),
-            intArrayOf(android.R.id.text1, android.R.id.text2)
-        )
-        listView.adapter = adapter
+            val adapter = SimpleAdapter(
+                requireContext(),
+                items,
+                android.R.layout.simple_list_item_2,
+                arrayOf("name", "score"),
+                intArrayOf(android.R.id.text1, android.R.id.text2)
+            )
+            listView.adapter = adapter
+        }
     }
 }
 
