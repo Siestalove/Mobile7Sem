@@ -1,6 +1,12 @@
 package com.example.mobileapp.ui
 
 import android.app.AlertDialog
+import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.media.MediaPlayer
 import android.os.Bundle
 import android.os.CountDownTimer
 import android.view.LayoutInflater
@@ -31,7 +37,7 @@ private const val KEY_MAX_COCKROACHES = "max_cockroaches"
 private const val KEY_BONUS_INTERVAL = "bonus_interval"
 private const val KEY_ROUND_DURATION = "round_duration"
 
-class GameFragment : Fragment() {
+class GameFragment : Fragment(), SensorEventListener {
     private var containerLayout: FrameLayout? = null
     private var scoreText: TextView? = null
     private var timerText: TextView? = null
@@ -49,6 +55,16 @@ class GameFragment : Fragment() {
 
     private var gameTimer: CountDownTimer? = null
     private var spawnRunnable: Runnable? = null
+    
+    private var bonusView: ImageView? = null
+    private var bonusTimer: CountDownTimer? = null
+    private var tiltModeActive: Boolean = false
+    private var tiltModeEndTime: Long = 0
+    private var sensorManager: SensorManager? = null
+    private var accelerometer: Sensor? = null
+    private var gravityX: Float = 0f
+    private var gravityY: Float = 0f
+    private var mediaPlayer: MediaPlayer? = null
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -68,11 +84,13 @@ class GameFragment : Fragment() {
         view.findViewById<View>(R.id.btnStart).setOnClickListener { startGame() }
         view.findViewById<View>(R.id.btnStop).setOnClickListener { stopGame() }
 
-        // Penalize taps on empty area
+        sensorManager = requireContext().getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        accelerometer = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+
         containerLayout?.setOnTouchListener { _, event ->
             if (!running) return@setOnTouchListener false
             if (event.action == MotionEvent.ACTION_DOWN) {
-                // Check if tap hit any insect; if not, penalty
+
                 val hit = containerLayout?.let { layout ->
                     (0 until layout.childCount).any { idx ->
                         val v = layout.getChildAt(idx)
@@ -100,13 +118,13 @@ class GameFragment : Fragment() {
         maxInsects = prefs.getInt(KEY_MAX_COCKROACHES, 10).coerceAtLeast(1)
         val round = prefs.getInt(KEY_ROUND_DURATION, 180)
         roundDurationSec = max(15, round)
-        // Map speed (0..100) to spawn/move interval (smaller = faster updates)
+
         spawnIntervalMs = (1000L - speed * 9L).coerceAtLeast(80L)
     }
 
     private fun startGame() {
         if (running) return
-        // Require registration
+
         val prefs = requireContext().getSharedPreferences(PREFS, 0)
         if (!prefs.getBoolean("registered", false)) {
             AlertDialog.Builder(requireContext())
@@ -120,7 +138,9 @@ class GameFragment : Fragment() {
         running = true
         score = 0
         misses = 0
+        tiltModeActive = false
         clearInsects()
+        removeBonus()
         updateUi()
 
         gameTimer?.cancel()
@@ -128,6 +148,9 @@ class GameFragment : Fragment() {
             override fun onTick(millisUntilFinished: Long) {
                 val sec = (millisUntilFinished / 1000L).toInt()
                 timerText?.text = formatTime(sec)
+                if (tiltModeActive && System.currentTimeMillis() > tiltModeEndTime) {
+                    deactivateTiltMode()
+                }
             }
             override fun onFinish() {
                 running = false
@@ -136,14 +159,19 @@ class GameFragment : Fragment() {
         }.start()
 
         containerLayout?.post { scheduleSpawnLoop() }
+        startBonusTimer()
     }
 
     private fun stopGame() {
         running = false
         gameTimer?.cancel()
         gameTimer = null
+        bonusTimer?.cancel()
+        bonusTimer = null
         view?.removeCallbacks(spawnRunnable)
-        // Save score to DB on round end
+        deactivateTiltMode()
+        removeBonus()
+
         saveScoreToDb()
         updateUi()
     }
@@ -172,7 +200,7 @@ class GameFragment : Fragment() {
 
         val maxX = max(0, layout.width - lp.width)
         val maxY = max(0, layout.height - lp.height)
-        // Choose a random grid cell, avoiding repeating the previous one
+
         val cols = 6
         val rows = 10
         var cell: Pair<Int, Int>
@@ -192,7 +220,6 @@ class GameFragment : Fragment() {
         insect.x = lp.leftMargin.toFloat()
         insect.y = lp.topMargin.toFloat()
 
-        // Assign random initial velocity
         val density = resources.displayMetrics.density
         val base = (density * 8f).coerceAtLeast(4f)
         val vx = (Random.nextFloat() * 2f - 1f) * base * 2f
@@ -224,10 +251,18 @@ class GameFragment : Fragment() {
                     velocities[v] = nv
                     nv
                 }
-                var nx = v.x + vel.first
-                var ny = v.y + vel.second
+                
                 var vx = vel.first
                 var vy = vel.second
+                
+                if (tiltModeActive) {
+                    vx += gravityX * 2f
+                    vy += gravityY * 2f
+                }
+                
+                var nx = v.x + vx
+                var ny = v.y + vy
+                
                 val minX = 0f
                 val minY = 0f
                 val maxX = (w - v.width).toFloat()
@@ -270,7 +305,7 @@ class GameFragment : Fragment() {
     private fun saveScore() {
         val prefs = requireContext().getSharedPreferences(PREFS, 0)
         val name = prefs.getString("user_name", "Игрок") ?: "Игрок"
-        // Keep best score per user in SharedPreferences as leaderboard seed
+
         val key = "best_" + name
         val best = prefs.getInt(key, 0)
         if (score > best) {
@@ -282,7 +317,7 @@ class GameFragment : Fragment() {
         val ctx = context ?: return
         val prefs = ctx.getSharedPreferences(PREFS, 0)
         val name = prefs.getString("user_name", null) ?: return
-        // Offload to background using coroutines
+
         lifecycleScope.launch {
             withContext(Dispatchers.IO) {
                 val db = AppDatabase.get(ctx)
@@ -302,13 +337,103 @@ class GameFragment : Fragment() {
         }
     }
 
+    private fun startBonusTimer() {
+        bonusTimer?.cancel()
+        bonusTimer = object : CountDownTimer(15000L, 15000L) {
+            override fun onTick(millisUntilFinished: Long) {}
+            override fun onFinish() {
+                if (running) {
+                    spawnBonus()
+                    startBonusTimer()
+                }
+            }
+        }.start()
+    }
+
+    private fun spawnBonus() {
+        if (bonusView != null) return
+        val layout = containerLayout ?: return
+        
+        val bonus = ImageView(requireContext())
+        bonus.setImageResource(R.drawable.ic_bonus)
+        bonus.tag = "bonus"
+        val size = (resources.displayMetrics.density * 56).toInt()
+        val lp = FrameLayout.LayoutParams(size, size)
+        
+        val maxX = max(0, layout.width - size)
+        val maxY = max(0, layout.height - size)
+        val x = Random.nextInt(max(1, maxX))
+        val y = Random.nextInt(max(1, maxY))
+        
+        lp.leftMargin = x
+        lp.topMargin = y
+        layout.addView(bonus, lp)
+        bonus.x = x.toFloat()
+        bonus.y = y.toFloat()
+        
+        bonus.setOnClickListener {
+            activateTiltMode()
+            removeBonus()
+        }
+        
+        bonusView = bonus
+    }
+
+    private fun removeBonus() {
+        bonusView?.let { containerLayout?.removeView(it) }
+        bonusView = null
+    }
+
+    private fun activateTiltMode() {
+        tiltModeActive = true
+        tiltModeEndTime = System.currentTimeMillis() + 10000L
+        sensorManager?.registerListener(this, accelerometer, SensorManager.SENSOR_DELAY_GAME)
+        playBugScream()
+    }
+
+    private fun deactivateTiltMode() {
+        if (!tiltModeActive) return
+        tiltModeActive = false
+        sensorManager?.unregisterListener(this)
+        stopBugScream()
+    }
+
+    private fun playBugScream() {
+        try {
+            mediaPlayer?.release()
+            mediaPlayer = MediaPlayer.create(requireContext(), R.raw.bug_scream)
+            mediaPlayer?.isLooping = true
+            mediaPlayer?.start()
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    private fun stopBugScream() {
+        mediaPlayer?.stop()
+        mediaPlayer?.release()
+        mediaPlayer = null
+    }
+
+    override fun onSensorChanged(event: SensorEvent?) {
+        if (event?.sensor?.type == Sensor.TYPE_ACCELEROMETER && tiltModeActive) {
+            gravityX = event.values[0]
+            gravityY = event.values[1]
+        }
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+
     override fun onDestroyView() {
         super.onDestroyView()
         stopGame()
+        deactivateTiltMode()
         containerLayout = null
         scoreText = null
         timerText = null
         missText = null
+        sensorManager = null
+        accelerometer = null
     }
 
     private fun formatTime(secTotal: Int): String {
