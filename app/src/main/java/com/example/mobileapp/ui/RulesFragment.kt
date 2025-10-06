@@ -22,7 +22,7 @@ class RulesFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
         val webView: WebView = view.findViewById(R.id.webViewRules)
         webView.webViewClient = WebViewClient()
-        // Placeholder HTML from res/raw; file will be added as rules.html
+
         val url = "file:///android_res/raw/rules.html"
         webView.loadUrl(url)
     }

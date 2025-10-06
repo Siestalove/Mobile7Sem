@@ -4,10 +4,15 @@ import android.os.Bundle
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.lifecycle.lifecycleScope
+import com.example.mobileapp.data.AppDatabase
 import com.example.mobileapp.models.Difficulty
 import com.example.mobileapp.models.Gender
 import com.example.mobileapp.models.RegistrationInfo
 import com.example.mobileapp.models.ZodiacSigns
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -23,17 +28,32 @@ class RegisteredActivity : ComponentActivity() {
         mainTextView = findViewById(R.id.textView)
         image = findViewById(R.id.imageView)
         val registrationInfo = intent.getSerializableExtra("REGISTRATION_INFO") as RegistrationInfo
-        // Persist simple registration state for game access and leaderboard name
+
         val fullName = listOfNotNull(
             registrationInfo.FirstName.takeIf { it.isNotBlank() },
             registrationInfo.MiddleName?.takeIf { it.isNotBlank() },
             registrationInfo.LastName.takeIf { it.isNotBlank() }
         ).joinToString(" ")
+        
+
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                val db = AppDatabase.get(this@RegisteredActivity)
+                val userDao = db.userDao()
+
+                val existingUser = userDao.findByName(fullName.ifEmpty { registrationInfo.FirstName })
+                if (existingUser == null) {
+
+                    userDao.insert(com.example.mobileapp.data.UserEntity(name = fullName.ifEmpty { registrationInfo.FirstName }))
+                }
+            }
+        }
+        
         getSharedPreferences("game_settings", 0)
             .edit()
             .putBoolean("registered", true)
             .putString("user_name", fullName.ifEmpty { registrationInfo.FirstName })
-            // Apply difficulty presets to settings
+
             .putInt("speed", when (registrationInfo.Difficulty) {
                 Difficulty.Easy -> 40
                 Difficulty.Medium -> 65
