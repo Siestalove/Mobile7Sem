@@ -61,7 +61,7 @@ class RegistrationFragment : Fragment() {
         loginButton = view.findViewById(R.id.btnLogin)
         registerButton = view.findViewById(R.id.btnRegister)
 
-        // Initially hide registration form
+
         hideRegistrationForm()
 
         loginButton.setOnClickListener {

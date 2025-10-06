@@ -50,6 +50,7 @@ class GameFragment : Fragment(), SensorEventListener {
     private var spawnIntervalMs: Long = 900
     private var maxInsects: Int = 8
     private var roundDurationSec: Int = 60
+    private var bonusIntervalSec: Int = 15
     private var lastSpawnCell: Pair<Int, Int>? = null
     private val velocities: MutableMap<View, Pair<Float, Float>> = mutableMapOf()
 
@@ -65,6 +66,7 @@ class GameFragment : Fragment(), SensorEventListener {
     private var gravityX: Float = 0f
     private var gravityY: Float = 0f
     private var mediaPlayer: MediaPlayer? = null
+    private var lastSensorUpdate: Long = 0
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -86,6 +88,11 @@ class GameFragment : Fragment(), SensorEventListener {
 
         sensorManager = requireContext().getSystemService(Context.SENSOR_SERVICE) as SensorManager
         accelerometer = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        
+        // Check if accelerometer is available
+        if (accelerometer == null) {
+            android.util.Log.w("GameFragment", "Accelerometer sensor not available")
+        }
 
         containerLayout?.setOnTouchListener { _, event ->
             if (!running) return@setOnTouchListener false
@@ -118,7 +125,9 @@ class GameFragment : Fragment(), SensorEventListener {
         maxInsects = prefs.getInt(KEY_MAX_COCKROACHES, 10).coerceAtLeast(1)
         val round = prefs.getInt(KEY_ROUND_DURATION, 180)
         roundDurationSec = max(15, round)
+        bonusIntervalSec = prefs.getInt(KEY_BONUS_INTERVAL, 15).coerceAtLeast(5)
 
+        android.util.Log.d("GameFragment", "Settings loaded - Bonus interval: $bonusIntervalSec seconds")
         spawnIntervalMs = (1000L - speed * 9L).coerceAtLeast(80L)
     }
 
@@ -159,6 +168,7 @@ class GameFragment : Fragment(), SensorEventListener {
         }.start()
 
         containerLayout?.post { scheduleSpawnLoop() }
+        android.util.Log.d("GameFragment", "Game started, about to start bonus timer")
         startBonusTimer()
     }
 
@@ -193,7 +203,21 @@ class GameFragment : Fragment(), SensorEventListener {
         if (current >= maxInsects) return
 
         val insect = ImageView(requireContext())
-        insect.setImageResource(R.drawable.ic_insect)
+        // Randomly select one of three insect images
+        val insectDrawables = listOf(
+            R.drawable.ic_insect,
+            R.drawable.ic_stasik,
+            R.drawable.ic_cherv
+        )
+        val randomInsect = insectDrawables.random()
+        val insectName = when (randomInsect) {
+            R.drawable.ic_insect -> "ic_insect"
+            R.drawable.ic_stasik -> "ic_stasik"
+            R.drawable.ic_cherv -> "ic_cherv"
+            else -> "unknown"
+        }
+        android.util.Log.d("GameFragment", "Spawning insect: $insectName")
+        insect.setImageResource(randomInsect)
         insect.tag = "insect"
         val size = resources.displayMetrics.density * 48
         val lp = FrameLayout.LayoutParams(size.toInt(), size.toInt())
@@ -256,8 +280,9 @@ class GameFragment : Fragment(), SensorEventListener {
                 var vy = vel.second
                 
                 if (tiltModeActive) {
-                    vx += gravityX * 2f
-                    vy += gravityY * 2f
+                    // Apply tilt effect - insects roll towards the tilted direction
+                    vx += gravityX * 3f
+                    vy += gravityY * 3f
                 }
                 
                 var nx = v.x + vx
@@ -339,11 +364,15 @@ class GameFragment : Fragment(), SensorEventListener {
 
     private fun startBonusTimer() {
         bonusTimer?.cancel()
-        bonusTimer = object : CountDownTimer(15000L, 15000L) {
+        val intervalMs = bonusIntervalSec * 1000L
+        android.util.Log.d("GameFragment", "Starting bonus timer with interval: $bonusIntervalSec seconds")
+        bonusTimer = object : CountDownTimer(intervalMs, 1000L) {
             override fun onTick(millisUntilFinished: Long) {}
             override fun onFinish() {
+                android.util.Log.d("GameFragment", "Bonus timer finished, running=$running")
                 if (running) {
                     spawnBonus()
+                    // Restart timer for next bonus
                     startBonusTimer()
                 }
             }
@@ -351,19 +380,30 @@ class GameFragment : Fragment(), SensorEventListener {
     }
 
     private fun spawnBonus() {
-        if (bonusView != null) return
-        val layout = containerLayout ?: return
+        if (bonusView != null) {
+            android.util.Log.d("GameFragment", "Bonus already exists, skipping spawn")
+            return
+        }
+        val layout = containerLayout ?: run {
+            android.util.Log.w("GameFragment", "Cannot spawn bonus: containerLayout is null")
+            return
+        }
         
+        android.util.Log.d("GameFragment", "Spawning bonus at random position")
         val bonus = ImageView(requireContext())
         bonus.setImageResource(R.drawable.ic_bonus)
         bonus.tag = "bonus"
-        val size = (resources.displayMetrics.density * 56).toInt()
+        val size = (resources.displayMetrics.density * 64).toInt() // Увеличен размер с 56 до 64
         val lp = FrameLayout.LayoutParams(size, size)
         
-        val maxX = max(0, layout.width - size)
-        val maxY = max(0, layout.height - size)
-        val x = Random.nextInt(max(1, maxX))
-        val y = Random.nextInt(max(1, maxY))
+        // Добавляем отступы от краёв, чтобы бонус не появлялся за пределами
+        val padding = size / 2
+        val maxX = max(padding, layout.width - size - padding)
+        val maxY = max(padding, layout.height - size - padding)
+        
+        // Генерируем позицию с учётом отступов
+        val x = if (maxX > padding) Random.nextInt(padding, maxX) else padding
+        val y = if (maxY > padding) Random.nextInt(padding, maxY) else padding
         
         lp.leftMargin = x
         lp.topMargin = y
@@ -371,12 +411,55 @@ class GameFragment : Fragment(), SensorEventListener {
         bonus.x = x.toFloat()
         bonus.y = y.toFloat()
         
+        android.util.Log.d("GameFragment", "Layout size: ${layout.width}x${layout.height}, Bonus size: $size")
+        
+        // Поднять бонус на передний план (поверх всех насекомых)
+        bonus.bringToFront()
+        bonus.elevation = 10f
+        
+        // Добавить пульсирующую анимацию для заметности
+        bonus.scaleX = 0f
+        bonus.scaleY = 0f
+        bonus.animate()
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(300)
+            .withEndAction {
+                // Пульсация после появления
+                bonus.animate()
+                    .scaleX(1.2f)
+                    .scaleY(1.2f)
+                    .setDuration(500)
+                    .withEndAction {
+                        bonus.animate()
+                            .scaleX(1f)
+                            .scaleY(1f)
+                            .setDuration(500)
+                            .start()
+                    }
+                    .start()
+            }
+            .start()
+        
+        android.util.Log.d("GameFragment", "Bonus created at position ($x, $y), size=$size")
+        
         bonus.setOnClickListener {
+            android.util.Log.d("GameFragment", "Bonus clicked")
             activateTiltMode()
             removeBonus()
+            // Restart timer after collecting bonus
+            startBonusTimer()
         }
         
         bonusView = bonus
+        
+        // Auto-remove bonus after 5 seconds if not collected
+        bonus.postDelayed({
+            if (bonusView == bonus) {
+                android.util.Log.d("GameFragment", "Bonus auto-removed after timeout")
+                removeBonus()
+            }
+        }, 5000L)
     }
 
     private fun removeBonus() {
@@ -385,10 +468,16 @@ class GameFragment : Fragment(), SensorEventListener {
     }
 
     private fun activateTiltMode() {
+        if (accelerometer == null) {
+            android.util.Log.w("GameFragment", "Cannot activate tilt mode: accelerometer not available")
+            return
+        }
         tiltModeActive = true
         tiltModeEndTime = System.currentTimeMillis() + 10000L
         sensorManager?.registerListener(this, accelerometer, SensorManager.SENSOR_DELAY_GAME)
         playBugScream()
+        // Change background color to indicate tilt mode is active
+        containerLayout?.setBackgroundColor(0xFFFFE4B5.toInt()) // Light orange background
     }
 
     private fun deactivateTiltMode() {
@@ -396,6 +485,8 @@ class GameFragment : Fragment(), SensorEventListener {
         tiltModeActive = false
         sensorManager?.unregisterListener(this)
         stopBugScream()
+        // Restore normal background color
+        containerLayout?.setBackgroundColor(0xFFEEEEEE.toInt()) // Light gray background
     }
 
     private fun playBugScream() {
@@ -403,6 +494,7 @@ class GameFragment : Fragment(), SensorEventListener {
             mediaPlayer?.release()
             mediaPlayer = MediaPlayer.create(requireContext(), R.raw.bug_scream)
             mediaPlayer?.isLooping = true
+            mediaPlayer?.setVolume(0.7f, 0.7f)
             mediaPlayer?.start()
         } catch (e: Exception) {
             e.printStackTrace()
@@ -417,8 +509,15 @@ class GameFragment : Fragment(), SensorEventListener {
 
     override fun onSensorChanged(event: SensorEvent?) {
         if (event?.sensor?.type == Sensor.TYPE_ACCELEROMETER && tiltModeActive) {
-            gravityX = event.values[0]
-            gravityY = event.values[1]
+            val currentTime = System.currentTimeMillis()
+            // Throttle sensor updates to avoid too frequent updates
+            if (currentTime - lastSensorUpdate > 50) {
+                // Apply low-pass filter to smooth sensor data
+                val alpha = 0.8f
+                gravityX = alpha * gravityX + (1 - alpha) * event.values[0]
+                gravityY = alpha * gravityY + (1 - alpha) * event.values[1]
+                lastSensorUpdate = currentTime
+            }
         }
     }
 

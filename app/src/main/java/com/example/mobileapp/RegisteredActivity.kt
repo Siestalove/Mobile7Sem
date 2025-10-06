@@ -28,22 +28,22 @@ class RegisteredActivity : ComponentActivity() {
         mainTextView = findViewById(R.id.textView)
         image = findViewById(R.id.imageView)
         val registrationInfo = intent.getSerializableExtra("REGISTRATION_INFO") as RegistrationInfo
-        // Persist simple registration state for game access and leaderboard name
+
         val fullName = listOfNotNull(
             registrationInfo.FirstName.takeIf { it.isNotBlank() },
             registrationInfo.MiddleName?.takeIf { it.isNotBlank() },
             registrationInfo.LastName.takeIf { it.isNotBlank() }
         ).joinToString(" ")
         
-        // Save user to database
+
         lifecycleScope.launch {
             withContext(Dispatchers.IO) {
                 val db = AppDatabase.get(this@RegisteredActivity)
                 val userDao = db.userDao()
-                // Check if user already exists
+
                 val existingUser = userDao.findByName(fullName.ifEmpty { registrationInfo.FirstName })
                 if (existingUser == null) {
-                    // Insert new user
+
                     userDao.insert(com.example.mobileapp.data.UserEntity(name = fullName.ifEmpty { registrationInfo.FirstName }))
                 }
             }
@@ -53,7 +53,7 @@ class RegisteredActivity : ComponentActivity() {
             .edit()
             .putBoolean("registered", true)
             .putString("user_name", fullName.ifEmpty { registrationInfo.FirstName })
-            // Apply difficulty presets to settings
+
             .putInt("speed", when (registrationInfo.Difficulty) {
                 Difficulty.Easy -> 40
                 Difficulty.Medium -> 65
